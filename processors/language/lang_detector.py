@@ -1,6 +1,5 @@
 """
-MODULE 5 - TOI (Khadija)
-Détection de langue et filtrage
+MODULE 5 - Détection de langue et filtrage
 """
 from langdetect import detect
 from langdetect.lang_detect_exception import LangDetectException

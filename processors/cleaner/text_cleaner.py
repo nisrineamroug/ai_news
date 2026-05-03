@@ -1,5 +1,5 @@
 """
-MODULE 4 - TOI (Khadija) - CORRIGÉ & AMÉLIORÉ
+MODULE 4
 Nettoyage des articles - Bronze vers Silver
 """
 import re

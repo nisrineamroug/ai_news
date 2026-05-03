@@ -1,0 +1,48 @@
+﻿# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Environnement
+.env
+.venv
+.env.local
+.env.*.local
+
+# Data
+data/
+*.json
+*.parquet
+*.csv
+*.db
+*.sqlite
+!requirements.txt
+
+# Logs
+*.log
+logs/
+
+# Docker
+.docker/
+*.pid
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Credentials
+*.pem
+*.key
+secrets/

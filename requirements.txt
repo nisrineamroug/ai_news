@@ -1,0 +1,12 @@
+﻿requests==2.31.0
+beautifulsoup4==4.12.2
+feedparser==6.0.10
+minio==7.2.0
+langdetect==1.0.9
+playwright==1.40.0
+lxml==4.9.3
+html2text==2024.2.26
+pandas==2.1.4
+psycopg2-binary==2.9.9
+python-dotenv==1.0.0
+pytest==7.4.4

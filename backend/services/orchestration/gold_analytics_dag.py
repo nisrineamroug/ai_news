@@ -13,7 +13,6 @@ try:
     from backend.utils.minio_client import MinIOClient
     from backend.utils.postgres_client import PostgresClient
     from backend.services.analytics.trends import AnalyticsService
-    from backend.utils.event_broadcaster import broadcast_gold_event_sync, EVENT_ANALYTICS_GENERATED, EVENT_ARTICLE_ADDED
 except ImportError:
     logging.warning("Could not import services - DAG may be in test mode")
 
@@ -120,20 +119,9 @@ def load_to_postgres(**context):
             top_keywords = analytics.get("top_keywords", [])
             pg_client.insert_keyword_trends(top_keywords)
             
-            # Insert top tools
-            top_tools = analytics.get("top_tools", [])
-            pg_client.insert_top_tools(top_tools)
-            
-            logger.info(f"✅ Analytics loaded: trends, sources, categories, keywords, tools")
+            logger.info(f"✅ Analytics loaded: trends, sources, categories, keywords")
         
         pg_client.disconnect()
-        
-        # Broadcast real-time events to the frontend
-        if inserted > 0:
-            broadcast_gold_event_sync(EVENT_ARTICLE_ADDED, {"count": inserted, "articles": silver_articles[:5]})
-            
-        broadcast_gold_event_sync(EVENT_ANALYTICS_GENERATED, analytics)
-        
         return {"articles_inserted": inserted, "analytics_loaded": True}
     except Exception as e:
         logger.error(f"❌ PostgreSQL loading failed: {e}")

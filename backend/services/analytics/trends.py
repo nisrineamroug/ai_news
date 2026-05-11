@@ -2,10 +2,17 @@
 Gold Layer Analytics Services
 Computes trends, top subjects, and analytics from Silver articles
 """
-from typing import Dict, List
+from typing import Dict, List, Optional
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 import logging
+import re
+
+# Minimal stopword set to filter obvious non-tool tokens
+STOPWORDS = set([
+    'the','and','for','with','that','this','from','are','was','were','have','has','had',
+    'will','can','use','using','used','new','usecase','model','models','training','data'
+])
 
 logger = logging.getLogger(__name__)
 
@@ -198,39 +205,50 @@ class AnalyticsService:
         return top_authors
     
     @staticmethod
-    def compute_top_tools(silver_articles: List[Dict], top_n: int = 10) -> List[Dict]:
+    def compute_top_tools(silver_articles: List[Dict], top_n: int = 10, tools_keywords: Optional[Dict[str, List[str]]] = None) -> List[Dict]:
         """
         Detect and count mentioned AI tools in articles.
+
+        If `tools_keywords` mapping is provided, use it (mapping of display name -> keyword list).
+        Otherwise perform lightweight dynamic extraction from titles and content to avoid hardcoding.
         """
         logger.info("🛠️  Detecting mentioned tools...")
-        
-        tools_keywords = {
-            "PyTorch": ["pytorch", "torch"],
-            "TensorFlow": ["tensorflow", "tf"],
-            "Jupyter": ["jupyter", "notebook"],
-            "LangChain": ["langchain"],
-            "OpenAI API": ["openai api", "gpt-4", "gpt-3.5"],
-            "Hugging Face": ["hugging face", "huggingface", "transformers"],
-            "Claude API": ["claude api", "anthropic api"],
-            "Gemini API": ["gemini api"],
-            "LlamaIndex": ["llamaindex"],
-            "Docker": ["docker", "container"],
-            "Kubernetes": ["kubernetes", "k8s"]
-        }
-        
+
         tool_mentions = Counter()
-        
-        for article in silver_articles:
-            content = (article.get("clean_content", "") + " " + article.get("title", "")).lower()
-            for tool, keywords in tools_keywords.items():
-                if any(kw in content for kw in keywords):
-                    tool_mentions[tool] += 1
-        
-        top_tools = [
-            {"name": tool, "mentions": count}
-            for tool, count in tool_mentions.most_common(top_n)
-        ]
-        
+
+        if tools_keywords:
+            # Use provided mapping (backwards-compatible)
+            for article in silver_articles:
+                content = (article.get("clean_content", "") + " " + article.get("title", "")).lower()
+                for tool, keywords in tools_keywords.items():
+                    if any(kw in content for kw in keywords):
+                        tool_mentions[tool] += 1
+        else:
+            # Dynamic extraction: look for CamelCase / ProperName tokens and API/GPT-like tokens
+            name_pattern = re.compile(r"\b[A-Z][A-Za-z0-9+#\.\-]{2,}\b")
+            api_pattern = re.compile(r"\b([A-Za-z0-9\-]{2,}?(?:api|API|Api|GPT|gpt|gpt-\d|gpt-\d\.\d|claude|gemini)\b)")
+
+            for article in silver_articles:
+                text = (article.get("clean_content", "") or "") + " " + (article.get("title", "") or "")
+                # Find CamelCase/Proper nouns
+                for match in name_pattern.findall(text):
+                    token = match.strip()
+                    if token.lower() in STOPWORDS:
+                        continue
+                    # ignore very short/obvious words
+                    if len(token) < 3:
+                        continue
+                    tool_mentions[token] += 1
+
+                # Find api/gpt-like tokens
+                for match in api_pattern.findall(text):
+                    token = match[0] if isinstance(match, tuple) else match
+                    token = token.strip()
+                    if token and token.lower() not in STOPWORDS:
+                        tool_mentions[token] += 1
+
+        # Normalize and return top N
+        top_tools = [ {"name": name, "mentions": count} for name, count in tool_mentions.most_common(top_n) ]
         logger.info(f"   ✅ {len(top_tools)} tools identified")
         return top_tools
 
@@ -252,7 +270,7 @@ class AnalyticsService:
         recent_articles = AnalyticsService._filter_recent_articles(silver_articles, days)
 
         analytics = {
-            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "total_articles": len(recent_articles),
             "window_days": days,
             "trends": AnalyticsService.compute_trends(recent_articles, days=days),
@@ -279,22 +297,3 @@ class AnalyticsService:
             {"language": lang, "count": count}
             for lang, count in lang_counts.most_common()
         ]
-
-if __name__ == "__main__":
-    # Test
-    test_articles = [
-        {
-            "article_id": "1",
-            "title": "AI Trends",
-            "clean_content": "Article about AI",
-            "category": "AI",
-            "source": "Source1",
-            "author": "Author1",
-            "keywords": "AI, tech",
-            "detected_language": "en",
-            "published_date": "2024-01-15"
-        }
-    ]
-    
-    analytics = AnalyticsService.generate_full_analytics(test_articles)
-    print(f"Analytics: {analytics}")

@@ -5,11 +5,19 @@ Scrapes articles from websites that don't expose RSS or require full HTML parsin
 import requests
 from bs4 import BeautifulSoup
 import hashlib
+from collections import Counter
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 from urllib.parse import urljoin, urlparse
 import logging
+import re
 import time
+
+STOPWORDS = {
+    'the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'was', 'were',
+    'have', 'has', 'had', 'into', 'your', 'about', 'after', 'before', 'over',
+    'under', 'with', 'the', 'a', 'an', 'to', 'of', 'in', 'on', 'by', 'or', 'as'
+}
 
 logger = logging.getLogger(__name__)
 
@@ -200,20 +208,19 @@ class HTMLScraper:
         return ""
     
     def _detect_category(self, text: str) -> str:
-        """Auto-detect article category from content"""
-        text_lower = text.lower()
-        categories = {
-            "LLM": ["gpt", "llm", "large language", "chatgpt", "bard", "claude", "gemini", "llama"],
-            "Computer Vision": ["vision", "image", "cnn", "diffusion", "stable diffusion", "dall-e"],
-            "AI Ethics": ["ethics", "bias", "safety", "alignment", "responsible", "fairness"],
-            "Hardware": ["gpu", "chip", "nvidia", "amd", "hardware", "tpu", "processor"],
-            "Robotics": ["robot", "automation", "drone", "physical ai", "manipulation"],
-            "NLP": ["nlp", "transformer", "bert", "sentiment", "language model"]
-        }
-        for cat, keywords in categories.items():
-            if any(kw in text_lower for kw in keywords):
-                return cat
-        return "General AI"
+        """Derive a data-driven topic label from article text."""
+        tokens = re.findall(r"[A-Za-z][A-Za-z0-9+#.-]{2,}", text or "")
+        normalized = [token.lower() for token in tokens if token.lower() not in STOPWORDS]
+
+        if not normalized:
+            return "Uncategorized"
+
+        # Prefer the most common meaningful token, preserving the original surface form when possible.
+        counts = Counter(normalized)
+        top_token, _ = counts.most_common(1)[0]
+        if top_token:
+            return top_token.replace("-", " ").title()
+        return "Uncategorized"
     
     def scrape_article(self, url: str, source_name: str, config: dict) -> Optional[Dict]:
         """Scrape and parse a single article"""
@@ -246,7 +253,7 @@ class HTMLScraper:
                 "published_date": published_date,
                 "description": description,
                 "keywords": keywords,
-                "category": self._detect_category(title + " " + description),
+                "category": self._detect_category(" ".join([title, description, keywords])),
                 "scraped_at": datetime.utcnow().isoformat() + "Z"
             }
             return article
@@ -305,8 +312,3 @@ class HTMLScraper:
         logger.info("="*60 + "\n")
         
         return all_articles
-
-if __name__ == "__main__":
-    scraper = HTMLScraper()
-    articles = scraper.scrape_all(limit_per_source=2)
-    print(f"\nTotal articles: {len(articles)}")

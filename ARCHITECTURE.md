@@ -129,7 +129,7 @@ RESTful endpoints for all operations:
 **Ingestion**
 
 - `POST /ingest` - Ingest articles into Bronze
-- `GET /ingestion/status` - Current ingestion status
+- `GET /ingest/status` - Current ingestion status
 
 **Transformation**
 

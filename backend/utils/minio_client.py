@@ -183,7 +183,3 @@ class MinIOClient:
         except Exception as e:
             logger.error(f"❌ MinIO connection failed: {e}")
             return False
-
-if __name__ == "__main__":
-    client = MinIOClient()
-    client.test_connection()

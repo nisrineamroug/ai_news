@@ -2,10 +2,12 @@
 FastAPI Application Entry Point
 RESTful API for the AI News Scraper system
 """
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from datetime import datetime
 import logging
 import os
@@ -18,6 +20,7 @@ logger = get_logger(__name__)
 # Import route routers
 from backend.routes import health, scraping, ingestion, transformation, analytics, datalake, realtime
 from backend.utils.event_broadcaster import get_broadcaster
+from backend.utils.api_errors import ApiErrorPayload
 
 # Create FastAPI app
 app = FastAPI(
@@ -25,6 +28,56 @@ app = FastAPI(
     description="RESTful API for web scraping, data ingestion, and analytics with real-time events",
     version="1.0.0"
 )
+
+
+def _structured_error(status_code: int, error_code: str, message: str, suggested_fix: str, details=None):
+    return JSONResponse(
+        status_code=status_code,
+        content=ApiErrorPayload(
+            error_code=error_code,
+            error_message=message,
+            suggested_fix=suggested_fix,
+            details=details,
+        ).to_dict(),
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return _structured_error(
+        422,
+        "REQUEST_VALIDATION_FAILED",
+        "Request payload is malformed or missing required fields",
+        "Check the request body and query parameters against the endpoint schema in /docs.",
+        details={"errors": exc.errors(), "path": str(request.url.path)},
+    )
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    if isinstance(exc.detail, dict) and {"error_code", "error_message", "suggested_fix"}.issubset(exc.detail):
+        payload = dict(exc.detail)
+        payload.setdefault("details", {"path": str(request.url.path)})
+        return JSONResponse(status_code=exc.status_code, content=payload)
+    return _structured_error(
+        exc.status_code,
+        "HTTP_ERROR",
+        str(exc.detail),
+        "Inspect the endpoint input and backend logs for the failure point.",
+        details={"path": str(request.url.path)},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled error on %s", request.url.path)
+    return _structured_error(
+        500,
+        "UNHANDLED_SERVER_ERROR",
+        "An unexpected server error occurred",
+        "Check the server logs and fix the failing backend method or dependency.",
+        details={"path": str(request.url.path), "exception": exc.__class__.__name__},
+    )
 
 # Add CORS middleware
 app.add_middleware(

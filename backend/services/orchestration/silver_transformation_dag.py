@@ -65,7 +65,7 @@ def clean_and_normalize(**context):
         minio_client = MinIOClient()
         cleaned_articles = []
         
-        for article_meta in articles_meta[:1000]:  # Process up to 1000 articles
+        for article_meta in articles_meta[:100]:  # Process first 100 for test
             try:
                 # Get full article from MinIO
                 article = minio_client.get_article("ai-news-warehouse", article_meta['name'])
@@ -75,8 +75,6 @@ def clean_and_normalize(**context):
                     is_valid, msg = cleaner.validate_silver(cleaned)
                     if is_valid:
                         cleaned_articles.append(cleaned)
-                    else:
-                        logger.warning(f"❌ Article rejected: {article_meta['name']} - {msg}")
             except Exception as e:
                 logger.warning(f"Skipping article {article_meta['name']}: {e}")
         

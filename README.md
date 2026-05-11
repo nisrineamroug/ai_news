@@ -13,106 +13,131 @@ docker-compose up -d
 - MinIO (port 9005, console 9006)
 - PostgreSQL (port 5433)
 
-### 2. Install Dependencies
+## Quick Start
 
-```bash
-pip install -r requirements.txt
-```
+There are two main ways to run the project locally: (A) using Docker Compose to start the full stack (recommended for development), or (B) running services individually for faster iteration (backend + frontend). Follow the steps below.
 
-### 3. Configure Environment
+### Option A — Start full stack with Docker Compose (recommended)
+
+1. Copy the environment template and review settings:
 
 ```bash
 cp .env.example .env
-# Edit .env with your settings if needed
+# Edit .env if you need custom ports/credentials
 ```
 
-### 4. Start FastAPI Server
+2. Start services (MinIO, Postgres, Redis, Airflow, Backend):
 
 ```bash
-cd backend
-python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
+docker-compose up -d --build
 ```
 
-- API: http://localhost:8000
-- API Docs: http://localhost:8000/docs
-
-### 5. (Optional) Setup Airflow
+3. Verify services:
 
 ```bash
-export AIRFLOW_HOME=$(pwd)/airflow
-airflow db init
-airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com
-cp backend/services/orchestration/*_dag.py $AIRFLOW_HOME/dags/
-airflow scheduler &
-airflow webserver --port 8080 &
+docker-compose ps
 ```
 
-- Airflow: http://localhost:8080
+Key URLs after compose:
 
-## Architecture Overview
+- Backend API: http://localhost:8000
+- Backend OpenAPI: http://localhost:8000/docs
+- MinIO Console: http://localhost:9006
+- Postgres (pgAdmin): http://localhost:5050 (or psql on port 5433)
+- Airflow UI: http://localhost:8080
 
-**Medallion Data Architecture**: Bronze → Silver → Gold
+### Option B — Run backend + frontend locally (fast iteration)
 
-| Layer      | Storage            | Purpose                               | Update       |
-| ---------- | ------------------ | ------------------------------------- | ------------ |
-| **Bronze** | MinIO              | Raw scraped articles                  | Hourly       |
-| **Silver** | MinIO              | Cleaned, validated, language-filtered | Daily (2 AM) |
-| **Gold**   | PostgreSQL + MinIO | Analytics, insights, trends           | Daily (3 AM) |
+Use this if you prefer to iterate on the API or frontend without rebuilding containers.
 
+1. Prepare Python environment and install backend deps:
+
+```bash
 ### Data Flow
 
 ```
+
 RSS Feeds & HTML Pages
-        ↓
-    Scrapers (RSS + HTML)
-        ↓
+↓
+Scrapers (RSS + HTML)
+↓
+
+2. Start Postgres and MinIO (recommended via docker-compose while running backend locally):
+
+````bash
     Bronze Layer (MinIO) - Raw articles
         ↓
     Ingestion Service (Batch/Streaming)
+
+3. Run the backend API locally:
+
+```bash
         ↓
     Silver Layer (MinIO) - Clean & validated
         ↓
+
+API will be available at `http://localhost:8000` and the OpenAPI docs at `/docs`.
+
+### Frontend (Next.js) — Run the dashboard locally
+
+We provide a Next.js frontend in `frontend/` (not committed by default). To scaffold and run a local prototype:
+
+```bash
     Transformations (Clean HTML, Language Filter)
         ↓
     Gold Layer (PostgreSQL) - Analytics & insights
         ↓
     FastAPI REST API & Reports
-```
+````
 
 ## Project Structure
 
+Notes:
+
+- The frontend expects the backend API at `http://localhost:8000`. You can change `NEXT_PUBLIC_API_URL` in `.env.local` inside `frontend/`.
+- The dashboard page is served on `http://localhost:3000` by default.
+
+### Airflow (optional)
+
+If you want to run Airflow via Docker Compose the compose file includes services and initialization. To run Airflow only:
+
+```bash
+
 ```
+
+Airflow UI: http://localhost:8080
 ai-news-scraper/
-├── backend/                                  # All backend code
-│   ├── main.py                              # FastAPI entry point
-│   ├── services/
-│   │   ├── scrapers/
-│   │   │   ├── rss_scraper.py              # RSS feed scraping
-│   │   │   └── html_scraper.py             # HTML page scraping
-│   │   ├── ingestion.py                    # Bronze layer ingestion
-│   │   ├── transformations/
-│   │   │   ├── clean_html.py               # HTML cleaning & normalization
-│   │   │   └── detect_language.py          # Language filtering
-│   │   ├── analytics/
-│   │   │   └── trends.py                   # Gold layer analytics
-│   │   └── orchestration/
-│   │       ├── bronze_ingestion_dag.py     # Hourly scraping
-│   │       ├── silver_transformation_dag.py # Daily cleaning
-│   │       └── gold_analytics_dag.py       # Daily analytics
-│   ├── utils/
-│   │   ├── minio_client.py                 # MinIO operations
-│   │   ├── postgres_client.py              # PostgreSQL operations
-│   │   └── logger.py                       # Logging
-│   ├── config/
-│   │   └── settings.py                     # Configuration
-│   └── tests/                              # Unit & integration tests
-├── docs/                                    # Documentation
-├── docker-compose.yml                       # MinIO + PostgreSQL
-├── requirements.txt                         # Python dependencies
-├── .env.example                            # Environment template
-├── README.md                               # This file
-└── ARCHITECTURE.md                         # Detailed architecture guide
-```
+├── backend/ # All backend code
+│ ├── main.py # FastAPI entry point
+│ ├── services/
+│ │ ├── scrapers/
+│ │ │ ├── rss_scraper.py # RSS feed scraping
+│ │ │ └── html_scraper.py # HTML page scraping
+│ │ ├── ingestion.py # Bronze layer ingestion
+│ │ ├── transformations/
+│ │ │ ├── clean_html.py # HTML cleaning & normalization
+│ │ │ └── detect_language.py # Language filtering
+│ │ ├── analytics/
+│ │ │ └── trends.py # Gold layer analytics
+│ │ └── orchestration/
+│ │ ├── bronze_ingestion_dag.py # Hourly scraping
+│ │ ├── silver_transformation_dag.py # Daily cleaning
+│ │ └── gold_analytics_dag.py # Daily analytics
+│ ├── utils/
+│ │ ├── minio_client.py # MinIO operations
+│ │ ├── postgres_client.py # PostgreSQL operations
+│ │ └── logger.py # Logging
+│ ├── config/
+│ │ └── settings.py # Configuration
+│ └── tests/ # Unit & integration tests
+├── docs/ # Documentation
+├── docker-compose.yml # MinIO + PostgreSQL
+├── requirements.txt # Python dependencies
+├── .env.example # Environment template
+├── README.md # This file
+└── ARCHITECTURE.md # Detailed architecture guide
+
+````
 
 ## Key Features
 
@@ -136,7 +161,7 @@ ai-news-scraper/
 curl http://localhost:8000/health
 curl http://localhost:8000/health/minio
 curl http://localhost:8000/health/postgres
-```
+````
 
 **Scrape Articles**
 

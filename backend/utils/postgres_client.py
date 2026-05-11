@@ -150,17 +150,6 @@ class PostgresClient:
                         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     )
                 """)
-
-                # Analytics: top tools
-                cur.execute("""
-                    CREATE TABLE IF NOT EXISTS top_tools (
-                        name VARCHAR(255) PRIMARY KEY,
-                        mentions INT,
-                        last_seen TIMESTAMP,
-                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                    )
-                """)
                 
                 self.conn.commit()
                 logger.info("✅ All tables created successfully")
@@ -260,39 +249,99 @@ class PostgresClient:
             logger.error(f"❌ Error fetching articles per day: {e}")
             return []
     
-    def get_articles_per_source(self) -> List[Dict]:
-        """Get article counts by source"""
-        try:
-    def get_articles_per_source(self, days: int = 7) -> List[Dict]:
-        """Get distribution of articles by source for the given timeframe"""
+    def get_articles_per_source(self, days: int = None) -> List[Dict]:
+        """Get article counts by source. Optionally limit to recent `days`."""
         try:
             with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute("""
-                    SELECT source, count(*) as count
-                    FROM articles
-                    WHERE published_date >= CURRENT_DATE - INTERVAL '1 day' * %s
-                    GROUP BY source
-                    ORDER BY count DESC
-                """, (days,))
+                if days:
+                    cur.execute("""
+                        SELECT 
+                            source,
+                            COUNT(*) as count,
+                            MAX(published_date) as last_article
+                        FROM articles
+                        WHERE published_date >= CURRENT_DATE - INTERVAL '%s days'
+                        GROUP BY source
+                        ORDER BY count DESC
+                    """, (days,))
+                else:
+                    cur.execute("""
+                        SELECT 
+                            source,
+                            COUNT(*) as count,
+                            MAX(published_date) as last_article
+                        FROM articles
+                        GROUP BY source
+                        ORDER BY count DESC
+                    """)
+                
                 return cur.fetchall()
         except Exception as e:
             logger.error(f"❌ Error fetching articles per source: {e}")
             return []
     
-    def get_articles_per_category(self, days: int = 7) -> List[Dict]:
-        """Get distribution of articles by category for the given timeframe"""
+    def get_articles_per_category(self, days: int = None) -> List[Dict]:
+        """Get article counts by category. Optionally limit to recent `days`."""
         try:
             with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute("""
-                    SELECT category, count(*) as count
-                    FROM articles
-                    WHERE published_date >= CURRENT_DATE - INTERVAL '1 day' * %s
-                    GROUP BY category
-                    ORDER BY count DESC
-                """, (days,))
+                if days:
+                    cur.execute("""
+                        SELECT 
+                            category,
+                            COUNT(*) as count
+                        FROM articles
+                        WHERE category IS NOT NULL AND published_date >= CURRENT_DATE - INTERVAL '%s days'
+                        GROUP BY category
+                        ORDER BY count DESC
+                    """, (days,))
+                else:
+                    cur.execute("""
+                        SELECT 
+                            category,
+                            COUNT(*) as count
+                        FROM articles
+                        WHERE category IS NOT NULL
+                        GROUP BY category
+                        ORDER BY count DESC
+                    """)
+                
                 return cur.fetchall()
         except Exception as e:
             logger.error(f"❌ Error fetching articles per category: {e}")
+            return []
+
+    def get_top_tools(self, days: int = None, limit: int = 10) -> List[Dict]:
+        """Detect top mentioned tools within recent articles using AnalyticsService."""
+        try:
+            # Import locally to avoid top-level dependency cycles
+            from backend.services.analytics.trends import AnalyticsService
+
+            # Fetch recent articles' content and title
+            params = ()
+            query = "SELECT clean_content, title, published_date FROM articles"
+            if days:
+                query += " WHERE published_date >= CURRENT_DATE - INTERVAL '%s days'"
+                params = (days,)
+            query += " ORDER BY published_date DESC LIMIT %s"
+            params = params + (500,)
+
+            with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute(query, params)
+                rows = cur.fetchall()
+
+            # Convert to expected silver article shape
+            silver_articles = []
+            for r in rows:
+                silver_articles.append({
+                    "title": r.get("title"),
+                    "clean_content": r.get("clean_content") or "",
+                    "published_date": r.get("published_date")
+                })
+
+            top_tools = AnalyticsService.compute_top_tools(silver_articles, top_n=limit)
+            return top_tools
+        except Exception as e:
+            logger.error(f"❌ Error fetching top tools: {e}")
             return []
 
     def get_recent_articles(self, limit: int = 50) -> List[Dict]:
@@ -324,26 +373,6 @@ class PostgresClient:
                 return cur.fetchall()
         except Exception as e:
             logger.error(f"❌ Error fetching keyword trends: {e}")
-            return []
-    
-    def get_top_tools(self, days: int = 7, limit: int = 10) -> List[Dict]:
-        """Get top tool trends for the given timeframe"""
-        try:
-            # For tools, we still use the analytics-computed table because string searching 
-            # all articles in SQL is slower than the pre-computed results.
-            # But we can still filter the top_tools table by last_seen if we want.
-            with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute("""
-                    SELECT name, mentions
-                    FROM top_tools
-                    WHERE last_seen >= CURRENT_DATE - INTERVAL '1 day' * %s
-                    ORDER BY mentions DESC
-                    LIMIT %s
-                """, (days, limit))
-                
-                return cur.fetchall()
-        except Exception as e:
-            logger.error(f"❌ Error fetching top tools: {e}")
             return []
     
     def insert_articles_per_day(self, trends: Dict) -> int:
@@ -444,36 +473,3 @@ class PostgresClient:
             logger.error(f"❌ Error inserting keyword_trends: {e}")
             self.conn.rollback()
             return 0
-
-    def insert_top_tools(self, top_tools: List[Dict]) -> int:
-        """Insert top tools analytics"""
-        try:
-            inserted = 0
-            
-            with self.conn.cursor() as cur:
-                for tool_data in top_tools:
-                    name = tool_data.get("name", "")
-                    mentions = tool_data.get("mentions", 0)
-                    
-                    if name:
-                        cur.execute("""
-                            INSERT INTO top_tools (name, mentions, last_seen)
-                            VALUES (%s, %s, CURRENT_TIMESTAMP)
-                            ON CONFLICT (name) DO UPDATE SET mentions = EXCLUDED.mentions, last_seen = CURRENT_TIMESTAMP
-                        """, (name, mentions))
-                        inserted += 1
-                
-                self.conn.commit()
-                logger.info(f"✅ Inserted {inserted} top_tools records")
-            return inserted
-        except Exception as e:
-            logger.error(f"❌ Error inserting top_tools: {e}")
-            self.conn.rollback()
-            return 0
-
-if __name__ == "__main__":
-    client = PostgresClient()
-    if client.connect():
-        client.test_connection()
-        client.create_tables()
-        client.disconnect()

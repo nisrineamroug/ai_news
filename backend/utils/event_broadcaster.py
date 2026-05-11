@@ -52,7 +52,7 @@ class EventBroadcaster:
             logger.info("Disconnected from Redis")
     
     async def publish_event(self, channel: str, event_type: str, data: Dict[str, Any]):
-        """Publish an event to a channel (async)"""
+        """Publish an event to a channel"""
         if not REDIS_AVAILABLE or not self.redis:
             logger.debug(f"Skipping event publication (Redis unavailable): {channel}/{event_type}")
             return False
@@ -70,38 +70,20 @@ class EventBroadcaster:
         except Exception as e:
             logger.error(f"❌ Failed to publish event: {e}")
             return False
-
-    def publish_event_sync(self, channel: str, event_type: str, data: Dict[str, Any]):
-        """Publish an event to a channel (sync) - for use in Airflow/Scrapers"""
-        try:
-            import redis
-            r = redis.from_url(self.redis_url)
-            event = {
-                "type": event_type,
-                "timestamp": datetime.utcnow().isoformat() + "Z",
-                "data": data
-            }
-            r.publish(channel, json.dumps(event))
-            r.close()
-            logger.debug(f"📢 Event published (sync): {channel}/{event_type}")
-            return True
-        except Exception as e:
-            logger.warning(f"⚠️ Failed to publish event (sync): {e}")
-            return False
     
-    async def subscribe(self, *channels: str):
-        """Subscribe to one or more channels"""
+    async def subscribe(self, channel: str):
+        """Subscribe to a channel"""
         if not REDIS_AVAILABLE or not self.redis:
-            logger.warning(f"Cannot subscribe to {channels} - Redis unavailable")
+            logger.warning(f"Cannot subscribe to {channel} - Redis unavailable")
             return None
         
         try:
             pubsub = self.redis.pubsub()
-            await pubsub.subscribe(*channels)
-            logger.debug(f"📥 Subscribed to channels: {channels}")
+            await pubsub.subscribe(channel)
+            logger.debug(f"📥 Subscribed to channel: {channel}")
             return pubsub
         except Exception as e:
-            logger.error(f"❌ Failed to subscribe to channels: {e}")
+            logger.error(f"❌ Failed to subscribe to channel: {e}")
             return None
 
 
@@ -165,10 +147,3 @@ async def broadcast_pipeline_event(event_type: str, data: Dict):
         return
     broadcaster = await get_broadcaster()
     await broadcaster.publish_event(CHANNEL_PIPELINE, event_type, data)
-
-
-def broadcast_gold_event_sync(event_type: str, data: Dict):
-    """Broadcast Gold layer event (sync)"""
-    from backend.utils.event_broadcaster import EventBroadcaster, CHANNEL_GOLD
-    broadcaster = EventBroadcaster()
-    broadcaster.publish_event_sync(CHANNEL_GOLD, event_type, data)

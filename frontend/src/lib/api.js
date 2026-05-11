@@ -15,8 +15,13 @@ async function request(path, options = {}) {
     ...options,
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || `API error ${res.status}`);
+    const err = await res.json().catch(() => null);
+    const message = err?.error_message || err?.detail || res.statusText || `API error ${res.status}`;
+    const apiError = new Error(message);
+    apiError.errorCode = err?.error_code || 'HTTP_ERROR';
+    apiError.suggestedFix = err?.suggested_fix || 'Check the backend logs and request payload.';
+    apiError.details = err?.details;
+    throw apiError;
   }
   return res.json();
 }
@@ -58,7 +63,7 @@ export const ingestArticles = (articles, sourceType = 'mixed') =>
     body: JSON.stringify({ articles, source_type: sourceType }),
   });
 
-export const getIngestionStatus = () => request('/ingestion/status');
+export const getIngestionStatus = () => request('/ingest/status');
 
 /* ---------- Transformation ---------- */
 export const cleanArticles = (articles) =>

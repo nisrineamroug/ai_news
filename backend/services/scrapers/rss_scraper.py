@@ -114,8 +114,3 @@ class RSSScraper:
         logger.info("="*60 + "\n")
         
         return all_articles
-
-if __name__ == "__main__":
-    scraper = RSSScraper()
-    articles = scraper.scrape_all(limit_per_source=3)
-    print(json.dumps(articles, indent=2))

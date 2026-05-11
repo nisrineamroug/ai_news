@@ -1,17 +1,15 @@
 """Scraping endpoints"""
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
 from datetime import datetime
 import logging
+
+from fastapi import APIRouter
+
+from backend.utils.api_errors import structured_http_exception, require_callable
+from backend.utils.schemas import ScrapingRequest
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/scrape", tags=["scraping"])
-
-class ScrapingRequest(BaseModel):
-    """Request model for scraping"""
-    scraper_type: str  # 'rss', 'html', or 'both'
-    limit_per_source: int = 5
 
 @router.post("")
 async def scrape_articles(request: ScrapingRequest):
@@ -35,12 +33,24 @@ async def scrape_articles(request: ScrapingRequest):
         
         if request.scraper_type in ['rss', 'both']:
             rss_scraper = RSSScraper()
-            rss_articles = rss_scraper.scrape_all(limit_per_source=request.limit_per_source)
+            scrape_all = require_callable(
+                rss_scraper,
+                "scrape_all",
+                "MISSING_SCRAPER_METHOD",
+                "Implement RSSScraper.scrape_all or remove the /scrape route call path.",
+            )
+            rss_articles = scrape_all(limit_per_source=request.limit_per_source)
             articles.extend(rss_articles)
         
         if request.scraper_type in ['html', 'both']:
             html_scraper = HTMLScraper()
-            html_articles = html_scraper.scrape_all(limit_per_source=request.limit_per_source)
+            scrape_all = require_callable(
+                html_scraper,
+                "scrape_all",
+                "MISSING_SCRAPER_METHOD",
+                "Implement HTMLScraper.scrape_all or remove the /scrape route call path.",
+            )
+            html_articles = scrape_all(limit_per_source=request.limit_per_source)
             articles.extend(html_articles)
         
         return {
@@ -53,4 +63,10 @@ async def scrape_articles(request: ScrapingRequest):
     
     except Exception as e:
         logger.error(f"❌ Scraping failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise structured_http_exception(
+            500,
+            "SCRAPING_FAILED",
+            "Scraping request failed",
+            "Check scraper configuration, network access, and source URLs.",
+            details={"exception": e.__class__.__name__},
+        )

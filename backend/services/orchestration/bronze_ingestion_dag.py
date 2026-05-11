@@ -45,7 +45,7 @@ def scrape_rss(**context):
     logger.info("🔄 Starting RSS scraping task...")
     try:
         scraper = RSSScraper()
-        articles = scraper.scrape_all(limit_per_source=20)
+        articles = scraper.scrape_all(limit_per_source=5)
         logger.info(f"✅ RSS scraping complete: {len(articles)} articles")
         return articles
     except Exception as e:
@@ -57,7 +57,7 @@ def scrape_html(**context):
     logger.info("🔄 Starting HTML scraping task...")
     try:
         scraper = HTMLScraper()
-        articles = scraper.scrape_all(limit_per_source=10)
+        articles = scraper.scrape_all(limit_per_source=3)
         logger.info(f"✅ HTML scraping complete: {len(articles)} articles")
         return articles
     except Exception as e:

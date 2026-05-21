@@ -121,8 +121,8 @@ async def get_trends(days: int = Query(default=7, ge=1, le=30)):
         )
 
 @router.get("/articles")
-async def get_recent_articles(limit: int = Query(default=50, ge=1, le=200)):
-    """Get most recent articles from Gold layer."""
+async def get_recent_articles(limit: int | None = Query(default=None, ge=1, le=1000), days: int | None = Query(default=None, ge=1, le=30)):
+    """Get most recent articles from Gold layer, optionally filtered by days."""
     try:
         from backend.utils.postgres_client import PostgresClient
         
@@ -141,7 +141,7 @@ async def get_recent_articles(limit: int = Query(default=50, ge=1, le=200)):
             "MISSING_ANALYTICS_METHOD",
             "Implement PostgresClient.get_recent_articles or remove the /analytics/articles route.",
         )
-        articles = get_recent_articles(limit=limit)
+        articles = get_recent_articles(limit=limit, days=days)
         postgres_client.disconnect()
         
         return {

@@ -344,15 +344,23 @@ class PostgresClient:
             logger.error(f"❌ Error fetching top tools: {e}")
             return []
 
-    def get_recent_articles(self, limit: int = 50) -> List[Dict]:
-        """Get the most recent articles from the database"""
+    def get_recent_articles(self, limit: int = 50, days: int = None) -> List[Dict]:
+        """Get the most recent articles from the database, optionally filtered by days"""
         try:
             with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute("""
-                    SELECT * FROM articles
-                    ORDER BY published_date DESC, created_at DESC
-                    LIMIT %s
-                """, (limit,))
+                if days:
+                    cur.execute("""
+                        SELECT * FROM articles
+                        WHERE published_date >= CURRENT_DATE - INTERVAL '%s days'
+                        ORDER BY published_date DESC, created_at DESC
+                        LIMIT %s
+                    """, (days, limit))
+                else:
+                    cur.execute("""
+                        SELECT * FROM articles
+                        ORDER BY published_date DESC, created_at DESC
+                        LIMIT %s
+                    """, (limit,))
                 
                 return cur.fetchall()
         except Exception as e:

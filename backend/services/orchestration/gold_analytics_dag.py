@@ -51,7 +51,7 @@ def read_silver_articles(**context):
         
         # Get full articles
         silver_articles = []
-        for meta in articles_meta[:500]:  # Limit to 500 for processing
+        for meta in articles_meta:
             try:
                 article = minio_client.get_article("ai-news-warehouse", meta['name'])
                 if article:

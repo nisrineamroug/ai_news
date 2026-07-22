@@ -2,12 +2,22 @@
 Data Ingestion Service
 Handles batch and streaming ingestion of scraped articles into MinIO (Bronze layer)
 """
+import asyncio
 from typing import List, Dict, Optional
 from datetime import datetime
 import logging
 from backend.utils.minio_client import MinIOClient
 
 logger = logging.getLogger(__name__)
+
+
+def _schedule_realtime_event(coro):
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        asyncio.run(coro)
+    else:
+        loop.create_task(coro)
 
 class IngestionService:
     """
@@ -82,6 +92,18 @@ class IngestionService:
             "layer": "bronze",
             "timestamp": ingestion_end.isoformat() + "Z"
         }
+
+        try:
+            from backend.utils.event_broadcaster import EVENT_ARTICLES_BATCH, broadcast_bronze_event
+
+            _schedule_realtime_event(
+                broadcast_bronze_event(
+                    EVENT_ARTICLES_BATCH,
+                    valid_articles,
+                )
+            )
+        except Exception as e:
+            logger.debug(f"Realtime bronze event skipped: {e}")
         
         logger.info(f"\n📊 INGESTION STATISTICS:")
         logger.info(f"   Total: {stats['total_articles']} | Valid: {stats['valid_articles']} | Saved: {stats['saved_articles']}")
@@ -112,6 +134,18 @@ class IngestionService:
             article,
             layer="bronze"
         )
+
+        try:
+            from backend.utils.event_broadcaster import EVENT_ARTICLE_ADDED, broadcast_bronze_event
+
+            _schedule_realtime_event(
+                broadcast_bronze_event(
+                    EVENT_ARTICLE_ADDED,
+                    {"article": article, "path": path},
+                )
+            )
+        except Exception as e:
+            logger.debug(f"Realtime bronze event skipped: {e}")
         
         return path
     

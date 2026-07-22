@@ -23,6 +23,7 @@ async def generate_analytics_api(articles: list[ArticlePayload], days: int = Que
         )
     try:
         from backend.services.analytics.trends import AnalyticsService
+        from backend.utils.postgres_client import PostgresClient
         
         generate_full_analytics = require_callable(
             AnalyticsService,
@@ -30,9 +31,25 @@ async def generate_analytics_api(articles: list[ArticlePayload], days: int = Que
             "MISSING_ANALYTICS_METHOD",
             "Implement AnalyticsService.generate_full_analytics or remove the /analytics/generate route.",
         )
+
+        # Best-effort persistence so test payloads and ad-hoc analytics inputs
+        # can appear on refresh in the dashboard.
+        postgres_client = PostgresClient()
+        persisted_count = 0
+        if postgres_client.connect():
+            insert_articles_batch = require_callable(
+                postgres_client,
+                "insert_articles_batch",
+                "MISSING_INGESTION_METHOD",
+                "Implement PostgresClient.insert_articles_batch or remove the persistence step from /analytics/generate.",
+            )
+            persisted_count = insert_articles_batch([article.model_dump() for article in articles])
+            postgres_client.disconnect()
+
         analytics = generate_full_analytics([article.model_dump() for article in articles], days=days)
         return {
             "status": "success",
+            "persisted_articles": persisted_count,
             "analytics": analytics,
             "timestamp": datetime.utcnow().isoformat() + "Z"
         }
@@ -85,21 +102,13 @@ async def get_trends(days: int = Query(default=7, ge=1, le=30)):
             "MISSING_ANALYTICS_METHOD",
             "Implement PostgresClient.get_keyword_trends or remove the /analytics/trends route.",
         )
-        get_top_tools = require_callable(
-            postgres_client,
-            "get_top_tools",
-            "MISSING_ANALYTICS_METHOD",
-            "Implement PostgresClient.get_top_tools or remove the /analytics/trends route.",
-        )
 
         trends = get_articles_per_day(days=days)
         sources = get_articles_per_source(days=days)
         categories = get_articles_per_category(days=days)
-        keywords = get_keyword_trends(limit=15)
-        tools = get_top_tools(days=days, limit=10)
-        
+        keywords = get_keyword_trends(limit=15, days=days)
         postgres_client.disconnect()
-        
+
         return {
             "status": "success",
             "window_days": days,
@@ -107,7 +116,6 @@ async def get_trends(days: int = Query(default=7, ge=1, le=30)):
             "sources": sources,
             "categories": categories,
             "keywords": keywords,
-            "tools": tools,
             "timestamp": datetime.utcnow().isoformat() + "Z"
         }
     except Exception as e:
@@ -121,7 +129,7 @@ async def get_trends(days: int = Query(default=7, ge=1, le=30)):
         )
 
 @router.get("/articles")
-async def get_recent_articles(limit: int | None = Query(default=None, ge=1, le=1000), days: int | None = Query(default=None, ge=1, le=30)):
+async def get_recent_articles(limit: int = Query(default=200, ge=1, le=1000), days: int | None = Query(default=None, ge=1, le=30)):
     """Get most recent articles from Gold layer, optionally filtered by days."""
     try:
         from backend.utils.postgres_client import PostgresClient

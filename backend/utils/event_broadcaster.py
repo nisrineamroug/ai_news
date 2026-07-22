@@ -24,7 +24,7 @@ class EventBroadcaster:
     
     def __init__(self, redis_url: str = None):
         """Initialize event broadcaster"""
-        self.redis_url = redis_url or os.getenv('REDIS_URL', 'redis://localhost:6379/0')
+        self.redis_url = redis_url or os.getenv('REDIS_URL', 'redis://redis:6379/0')
         self.redis = None
         self.pubsub = None
         self._subscribers: Dict[str, List[Callable]] = {}
@@ -51,7 +51,7 @@ class EventBroadcaster:
             await self.redis.close()
             logger.info("Disconnected from Redis")
     
-    async def publish_event(self, channel: str, event_type: str, data: Dict[str, Any]):
+    async def publish_event(self, channel: str, event_type: str, data: Any):
         """Publish an event to a channel"""
         if not REDIS_AVAILABLE or not self.redis:
             logger.debug(f"Skipping event publication (Redis unavailable): {channel}/{event_type}")
@@ -117,7 +117,7 @@ EVENT_PIPELINE_COMPLETE = "pipeline_complete"
 EVENT_PIPELINE_ERROR = "pipeline_error"
 
 
-async def broadcast_bronze_event(event_type: str, data: Dict):
+async def broadcast_bronze_event(event_type: str, data: Any):
     """Broadcast Bronze layer event"""
     if not REDIS_AVAILABLE:
         return
@@ -125,7 +125,7 @@ async def broadcast_bronze_event(event_type: str, data: Dict):
     await broadcaster.publish_event(CHANNEL_BRONZE, event_type, data)
 
 
-async def broadcast_silver_event(event_type: str, data: Dict):
+async def broadcast_silver_event(event_type: str, data: Any):
     """Broadcast Silver layer event"""
     if not REDIS_AVAILABLE:
         return
@@ -133,7 +133,7 @@ async def broadcast_silver_event(event_type: str, data: Dict):
     await broadcaster.publish_event(CHANNEL_SILVER, event_type, data)
 
 
-async def broadcast_gold_event(event_type: str, data: Dict):
+async def broadcast_gold_event(event_type: str, data: Any):
     """Broadcast Gold layer event"""
     if not REDIS_AVAILABLE:
         return
@@ -141,7 +141,7 @@ async def broadcast_gold_event(event_type: str, data: Dict):
     await broadcaster.publish_event(CHANNEL_GOLD, event_type, data)
 
 
-async def broadcast_pipeline_event(event_type: str, data: Dict):
+async def broadcast_pipeline_event(event_type: str, data: Any):
     """Broadcast Pipeline status event"""
     if not REDIS_AVAILABLE:
         return

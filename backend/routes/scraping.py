@@ -28,6 +28,9 @@ async def scrape_articles(request: ScrapingRequest):
     try:
         from backend.services.scrapers.rss_scraper import RSSScraper
         from backend.services.scrapers.html_scraper import HTMLScraper
+        from backend.services.ingestion import IngestionService
+        from backend.utils.minio_client import MinIOClient
+        from backend.utils.postgres_client import PostgresClient
         
         articles = []
         
@@ -52,11 +55,41 @@ async def scrape_articles(request: ScrapingRequest):
             )
             html_articles = scrape_all(limit_per_source=request.limit_per_source)
             articles.extend(html_articles)
+
+        # Best-effort persistence so freshly scraped stories show up immediately
+        # in the dashboard instead of waiting for a separate warehouse job.
+        bronze_saved_articles = 0
+        persisted_articles = 0
+
+        if articles:
+            minio_client = MinIOClient()
+            ingestion_service = IngestionService(minio_client)
+            ingest_batch = require_callable(
+                ingestion_service,
+                "ingest_batch",
+                "MISSING_INGESTION_METHOD",
+                "Implement IngestionService.ingest_batch or remove the persistence step from /scrape.",
+            )
+            ingest_stats = ingest_batch(articles, request.scraper_type)
+            bronze_saved_articles = ingest_stats.get("saved_articles", 0)
+
+            postgres_client = PostgresClient()
+            if postgres_client.connect():
+                insert_articles_batch = require_callable(
+                    postgres_client,
+                    "insert_articles_batch",
+                    "MISSING_INGESTION_METHOD",
+                    "Implement PostgresClient.insert_articles_batch or remove the persistence step from /scrape.",
+                )
+                persisted_articles = insert_articles_batch(articles)
+                postgres_client.disconnect()
         
         return {
             "status": "success",
             "scraper_type": request.scraper_type,
             "total_articles": len(articles),
+            "bronze_saved_articles": bronze_saved_articles,
+            "persisted_articles": persisted_articles,
             "articles": articles,
             "timestamp": datetime.utcnow().isoformat() + "Z"
         }

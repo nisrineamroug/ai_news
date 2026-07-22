@@ -326,6 +326,20 @@ class PostgresClient:
             params = params + (500,)
 
             with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
+                # First, count how many articles are in the requested window.
+                count_query = "SELECT COUNT(*) FROM articles"
+                count_params = ()
+                if days:
+                    count_query += " WHERE published_date >= CURRENT_DATE - INTERVAL '%s days'"
+                    count_params = (days,)
+                cur.execute(count_query, count_params)
+                total_in_window = cur.fetchone().get('count', 0)
+
+                # If there are fewer than 200 articles in the window, skip tool detection.
+                if total_in_window < 200:
+                    logger.info(f"🔕 Skipping tool detection: only {total_in_window} articles (<200) in window")
+                    return []
+
                 cur.execute(query, params)
                 rows = cur.fetchall()
 
@@ -367,17 +381,65 @@ class PostgresClient:
             logger.error(f"❌ Error fetching recent articles: {e}")
             return []
 
-    def get_keyword_trends(self, limit: int = 10) -> List[Dict]:
-        """Get top keyword trends from the database"""
+    def get_keyword_trends(self, limit: int = 10, days: int | None = None) -> List[Dict]:
+        """Get top keyword trends from the database, optionally limited to recent days."""
         try:
             with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute("""
-                    SELECT keyword, count
-                    FROM keyword_trends
-                    ORDER BY count DESC
-                    LIMIT %s
-                """, (limit,))
-                
+                if days:
+                    # Combine recent mentions from articles with historical counts
+                    # from keyword_trends so the list never goes empty when the
+                    # latest batch has no new keyword hits.
+                    cur.execute("""
+                        WITH recent AS (
+                            SELECT
+                                lower(trim(kw)) AS keyword,
+                                COUNT(*) AS recent_count,
+                                MAX(published_date) AS recent_last_seen
+                            FROM (
+                                SELECT
+                                    unnest(string_to_array(keywords, ',')) AS kw,
+                                    published_date
+                                FROM articles
+                                WHERE keywords IS NOT NULL
+                                  AND published_date >= CURRENT_DATE - INTERVAL '%s days'
+                            ) s
+                            WHERE trim(kw) <> ''
+                            GROUP BY lower(trim(kw))
+                        )
+                        SELECT
+                            COALESCE(r.keyword, kt.keyword) AS keyword,
+                            COALESCE(r.recent_count, kt.count, 0) AS count,
+                            COALESCE(r.recent_count, 0) AS recent_count,
+                            COALESCE(kt.count, 0) AS historical_count,
+                            COALESCE(r.recent_last_seen, kt.last_seen) AS last_seen,
+                            (
+                                COALESCE(r.recent_count, 0) * 20.0 +
+                                COALESCE(kt.count, 0) * 0.5 +
+                                CASE
+                                    WHEN COALESCE(r.recent_last_seen, kt.last_seen) IS NULL THEN 0
+                                    ELSE GREATEST(
+                                        0,
+                                        100.0 - (
+                                            EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - COALESCE(r.recent_last_seen, kt.last_seen))) / 3600.0
+                                        ) * 4.0
+                                    )
+                                END
+                            ) AS score
+                        FROM recent r
+                        FULL OUTER JOIN keyword_trends kt
+                          ON kt.keyword = r.keyword
+                        WHERE COALESCE(r.keyword, kt.keyword) IS NOT NULL
+                        ORDER BY score DESC, historical_count DESC, last_seen DESC NULLS LAST, keyword ASC
+                        LIMIT %s
+                    """, (days, limit))
+                else:
+                    cur.execute("""
+                        SELECT keyword, count, last_seen
+                        FROM keyword_trends
+                        ORDER BY count DESC
+                        LIMIT %s
+                    """, (limit,))
+
                 return cur.fetchall()
         except Exception as e:
             logger.error(f"❌ Error fetching keyword trends: {e}")
@@ -467,10 +529,16 @@ class PostgresClient:
                     count = keyword_data.get("count", 0)
                     
                     if keyword:  # Only insert non-empty keywords
+                        # On conflict, increment the stored count to reflect
+                        # repeated appearances across analytics runs and update
+                        # the last_seen timestamp so recency can be evaluated.
                         cur.execute("""
                             INSERT INTO keyword_trends (keyword, count, last_seen)
                             VALUES (%s, %s, CURRENT_TIMESTAMP)
-                            ON CONFLICT (keyword) DO UPDATE SET count = EXCLUDED.count, last_seen = CURRENT_TIMESTAMP
+                            ON CONFLICT (keyword) DO UPDATE
+                            SET count = keyword_trends.count + EXCLUDED.count,
+                                last_seen = CURRENT_TIMESTAMP,
+                                updated_at = CURRENT_TIMESTAMP
                         """, (keyword, count))
                         inserted += 1
                 

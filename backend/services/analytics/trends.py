@@ -278,7 +278,7 @@ class AnalyticsService:
             "source_distribution": AnalyticsService.compute_source_counts(recent_articles),
             "top_keywords": AnalyticsService.compute_keyword_frequency(recent_articles),
             "top_authors": AnalyticsService.compute_author_stats(recent_articles),
-            "top_tools": AnalyticsService.compute_top_tools(recent_articles),
+            # Tools/frameworks section removed — keep payload smaller
             "language_distribution": AnalyticsService.compute_language_distribution(recent_articles)
         }
         

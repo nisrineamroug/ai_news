@@ -65,7 +65,7 @@ def clean_and_normalize(**context):
         minio_client = MinIOClient()
         cleaned_articles = []
         
-        for article_meta in articles_meta[:100]:  # Process first 100 for test
+        for article_meta in articles_meta:
             try:
                 # Get full article from MinIO
                 article = minio_client.get_article("ai-news-warehouse", article_meta['name'])

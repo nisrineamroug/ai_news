@@ -1,13 +1,13 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
+import Link from "next/link";
 import Header from "@/components/Header";
 import KPICards from "@/components/KPICards";
 import {
   ArticlesPerDayChart,
   SourceDistributionChart,
   CategoryChart,
-  ToolsChart,
 } from "@/components/AnalyticsCharts";
 import ArticleFeed from "@/components/ArticleFeed";
 import ArticleReader from "@/components/ArticleReader";
@@ -24,6 +24,7 @@ export default function Dashboard() {
   const [kpis, setKpis] = useState(null);
   const [selectedArticle, setSelectedArticle] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const articlesPerPage = 12;
   const [activeFilters, setActiveFilters] = useState({
     source: "all",
     category: "all",
@@ -67,7 +68,7 @@ export default function Dashboard() {
     console.log("WS Event:", event);
     if (event.type === "article_added" || event.type === "articles_batch") {
       const newArticles = Array.isArray(event.data) ? event.data : [event.data];
-      setArticles((prev) => [...newArticles, ...prev].slice(0, 50));
+      setArticles((prev) => [...newArticles, ...prev].slice(0, 200));
 
       // Update KPIs optimistically if it's a simple count
       setKpis((prev) =>
@@ -93,13 +94,9 @@ export default function Dashboard() {
       setArticles(data.articles || []);
       setTrends(data.trends);
       setKpis({
-        totalArticles:
-          (data.bronze?.count || 0) +
-          (data.silver?.count || 0) +
-          (data.gold?.count || 0),
+        totalArticles: data.articles?.length || 0,
         trendingKeywords: data.trends?.keywords?.length || 0,
         activeSources: data.trends?.sources?.length || 0,
-        newTools: data.trends?.tools?.length || 0,
       });
     } catch (err) {
       console.error("Failed to load dashboard data:", err);
@@ -159,6 +156,8 @@ export default function Dashboard() {
           articles={filteredArticles}
           activeId={selectedArticle?.article_id}
           onSelect={setSelectedArticle}
+          pageSize={articlesPerPage}
+          totalItems={filteredArticles.length}
         />
       </aside>
 
@@ -182,10 +181,11 @@ export default function Dashboard() {
             </div>
             <SourceDistributionChart data={trends?.sources || []} />
             <CategoryChart data={trends?.categories || []} />
-            <div className={styles.span2}>
-              <ToolsChart data={trends?.tools || []} />
-            </div>
-            <TrendingList keywords={trends?.keywords || []} />
+            {/* Tools & Frameworks removed */}
+            <TrendingList
+              keywords={trends?.keywords || []}
+              windowDays={trends?.window_days}
+            />
           </div>
 
           <footer className={styles.footer}>
@@ -194,7 +194,7 @@ export default function Dashboard() {
               Researchers.
             </p>
             <div className={styles.footerLinks}>
-              <a href="#">Documentation</a>
+              <Link href="/articles">All Articles</Link>
               <a href="#">API Reference</a>
               <a href="#">Accessibility</a>
             </div>

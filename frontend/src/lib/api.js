@@ -3,8 +3,43 @@
  * REST endpoints + WebSocket connection management
  */
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-const WS_BASE = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000";
+function getApiBase() {
+  const envBase = process.env.NEXT_PUBLIC_API_URL;
+  if (envBase) return envBase;
+
+  if (typeof window !== "undefined") {
+    if (
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1"
+    ) {
+      return "http://127.0.0.1:8000";
+    }
+    return window.location.origin;
+  }
+
+  return "http://127.0.0.1:8000";
+}
+
+function getWsBase() {
+  const envBase = process.env.NEXT_PUBLIC_WS_URL;
+  if (envBase) return envBase;
+
+  if (typeof window !== "undefined") {
+    if (
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1"
+    ) {
+      return "ws://127.0.0.1:8000";
+    }
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${protocol}//${window.location.host}`;
+  }
+
+  return "ws://127.0.0.1:8000";
+}
+
+const API_BASE = getApiBase();
+const WS_BASE = getWsBase();
 
 /* ---------- REST helpers ---------- */
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useRef, useEffect } from "react";
 import styles from "./Header.module.css";
 
@@ -248,6 +249,9 @@ export default function Header({
       </div>
 
       <div className={styles.right}>
+        <Link href="/articles" className={styles.articlesLink}>
+          All Articles
+        </Link>
         <div className={styles.wsStatus} title={`WebSocket: ${statusLabel}`}>
           <span
             className={styles.statusDot}

@@ -33,7 +33,7 @@ dag = DAG(
     'bronze_ingestion_dag',
     default_args=default_args,
     description='Scrape news articles (RSS + HTML) and ingest into MinIO Bronze layer',
-    schedule_interval='0 * * * *',  # Every hour
+    schedule_interval='*/5 * * * *',  # Every 5 minutes for near real-time polling
     catchup=False,
     is_paused_upon_creation=False,
     max_active_runs=1,

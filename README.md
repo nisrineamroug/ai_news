@@ -1,6 +1,6 @@
-﻿# AI News Scraper - Enterprise Data Pipeline
+﻿#AI News Scraper — Stay Updated with the Latest in AI
 
-A modular, production-ready news scraping and analytics platform using Python, MinIO, PostgreSQL, Apache Airflow, and FastAPI.
+An automated AI news aggregation platform that keeps you up to date with the latest developments in artificial intelligence. It collects fresh news from multiple sources, processes and organizes the data through a production-ready ETL pipeline, and makes the latest content accessible through a FastAPI backend.
 
 ## Quick Start
 

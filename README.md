@@ -1,4 +1,4 @@
-﻿#AI News Scraper — Stay Updated with the Latest in AI
+﻿# AI News Scraper - Stay Updated with the Latest in AI
 
 An automated AI news aggregation platform that keeps you up to date with the latest developments in artificial intelligence. It collects fresh news from multiple sources, processes and organizes the data through a production-ready ETL pipeline, and makes the latest content accessible through a FastAPI backend.
 

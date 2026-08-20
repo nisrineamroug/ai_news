@@ -2,8 +2,7 @@
   redis:
     image: redis:7-alpine
     container_name: redis-ai-news
-    ports:
-      - "6379:6379"
+    # REMOVED PUBLIC PORTS: Kept secure internally
     command: redis-server --appendonly yes
     volumes:
       - redis_data:/data
@@ -16,8 +15,8 @@
   minio:
     image: minio/minio:latest
     container_name: minio-ai-news
+    # Only keep 9006 exposed if you need to access the MinIO UI web console
     ports:
-      - "9005:9000"
       - "9006:9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
@@ -29,14 +28,13 @@
   postgres:
     image: postgres:15
     container_name: postgres-ai-news
-    ports:
-      - "5433:5432"
+    # REMOVED PUBLIC PORTS: Your backend accesses it via internal network name 'postgres'
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-airy}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airypass123}
       POSTGRES_DB: ${POSTGRES_DATABASE:-ai_news_warehouse}
     volumes:
-      - ./data/postgres:/var/lib/postgresql/data
+      - postgres_warehouse_data:/var/lib/postgresql/data # CHANGED TO NAMED VOLUME
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U airy -d ai_news_warehouse" ]
       interval: 10s
@@ -46,12 +44,13 @@
   airflow-postgres:
     image: postgres:15
     container_name: airflow-postgres-ai-news
+    # REMOVED PUBLIC PORTS: Internal service only
     environment:
       POSTGRES_USER: ${AIRFLOW_POSTGRES_USER:-airflow}
       POSTGRES_PASSWORD: ${AIRFLOW_POSTGRES_PASSWORD:-airflow}
       POSTGRES_DB: ${AIRFLOW_POSTGRES_DB:-airflow}
     volumes:
-      - ./data/airflow/postgres:/var/lib/postgresql/data
+      - airflow_db_data:/var/lib/postgresql/data # CHANGED TO NAMED VOLUME
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U airflow -d airflow" ]
       interval: 10s
@@ -75,9 +74,9 @@
       AIRFLOW__WEBSERVER__WORKERS: "1"
       PYTHONPATH: /opt/airflow/project
     volumes:
-      - ./:/opt/airflow/project
-      - ./data/airflow/logs:/opt/airflow/logs
-      - ./data/airflow/plugins:/opt/airflow/plugins
+      - ./:/opt/airflow/project # Bind mount kept so Airflow can read your codebase files
+      - airflow_logs:/opt/airflow/logs # CHANGED TO NAMED VOLUME
+      - airflow_plugins:/opt/airflow/plugins # CHANGED TO NAMED VOLUME
     command: >
       bash -c "airflow db migrate && airflow users create --username admin --password admin123 --firstname Admin --lastname User --role Admin --email admin@example.com || true"
     restart: "no"
@@ -101,8 +100,8 @@
       PYTHONPATH: /opt/airflow/project
     volumes:
       - ./:/opt/airflow/project
-      - ./data/airflow/logs:/opt/airflow/logs
-      - ./data/airflow/plugins:/opt/airflow/plugins
+      - airflow_logs:/opt/airflow/logs
+      - airflow_plugins:/opt/airflow/plugins
     command: python /opt/airflow/project/scripts/airflow_bootstrap.py
     restart: "no"
 
@@ -123,10 +122,10 @@
       PYTHONPATH: /opt/airflow/project
     volumes:
       - ./:/opt/airflow/project
-      - ./data/airflow/logs:/opt/airflow/logs
-      - ./data/airflow/plugins:/opt/airflow/plugins
+      - airflow_logs:/opt/airflow/logs
+      - airflow_plugins:/opt/airflow/plugins
     ports:
-      - "8080:8080"
+      - "8080:8080" # Exposed so you can access your Airflow UI orchestration dashboard
     command: webserver
     restart: unless-stopped
 
@@ -147,8 +146,8 @@
       PYTHONPATH: /opt/airflow/project
     volumes:
       - ./:/opt/airflow/project
-      - ./data/airflow/logs:/opt/airflow/logs
-      - ./data/airflow/plugins:/opt/airflow/plugins
+      - airflow_logs:/opt/airflow/logs
+      - airflow_plugins:/opt/airflow/plugins
     command: scheduler
     restart: unless-stopped
 
@@ -156,13 +155,13 @@
     image: dpage/pgadmin4:latest
     container_name: pgadmin-ai-news
     ports:
-      - "5050:80"
+      - "5050:80" # Exposed so you can manage your DB via web UI
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@example.com}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin123}
       PGADMIN_CONFIG_SERVER_MODE: "True"
     volumes:
-      - ./data/pgadmin:/var/lib/pgadmin
+      - pgadmin_data:/var/lib/pgadmin # CHANGED TO NAMED VOLUME
     depends_on:
       postgres:
         condition: service_healthy
@@ -173,24 +172,24 @@
       dockerfile: Dockerfile
     container_name: backend-ai-news
     ports:
-      - "8000:8000"
+      - "8000:8000" # Frontend needs to connect to this API port
     environment:
-      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}
+      MINIO_ENDPOINT: minio-ai-news:9000 # Updated to match container_name internal DNS
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin123}
       MINIO_SECURE: ${MINIO_SECURE:-False}
-      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
-      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_HOST: postgres-ai-news # Updated to match container_name internal DNS
+      POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-airy}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airypass123}
       POSTGRES_DATABASE: ${POSTGRES_DATABASE:-ai_news_warehouse}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      REDIS_URL: redis://redis-ai-news:6379/0 # Updated to match container_name internal DNS
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      API_HOST: ${API_HOST:-0.0.0.0}
-      API_PORT: ${API_PORT:-8000}
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
     volumes:
-      - ./logs:/app/logs
-      - ./backend:/app/backend
+      - backend_logs:/app/logs # CHANGED TO NAMED VOLUME
+      - ./backend:/app/backend # Kept codebase bind mount
     depends_on:
       minio:
         condition: service_started
@@ -211,11 +210,12 @@
       context: ./frontend
       dockerfile: Dockerfile
       args:
+        # Update localhost to your actual VPS Cloud server IP or Domain before deployment
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
         NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:8000}
     container_name: frontend-ai-news
     ports:
-      - "3000:3000"
+      - "3000:3000" # Main entrypoint open to the world
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -224,6 +224,13 @@
         condition: service_healthy
     restart: unless-stopped
 
+# ALL PRODUCTION NAMED VOLUMES DECLARED HERE
 volumes:
   minio_data:
   redis_data:
+  postgres_warehouse_data:
+  airflow_db_data:
+  airflow_logs:
+  airflow_plugins:
+  pgadmin_data:
+  backend_logs:

@@ -16,7 +16,7 @@ export default function Header({
   const [filters, setFilters] = useState({
     source: "all",
     category: "all",
-    days: "all",
+    days: "anyday",
   });
   const filterRef = useRef(null);
 
@@ -49,7 +49,7 @@ export default function Header({
   };
 
   const handleClearAll = () => {
-    const resetFilters = { source: "all", category: "all", days: "all" };
+    const resetFilters = { source: "all", category: "all", days: "anyday" };
     setQuery("");
     setFilters(resetFilters);
     onSearch?.("", resetFilters);
@@ -222,17 +222,15 @@ export default function Header({
                   onChange={(e) =>
                     setFilters((f) => ({
                       ...f,
-                      days:
-                        e.target.value === "all"
-                          ? "all"
-                          : parseInt(e.target.value, 10),
+                      days: e.target.value,
                     }))
                   }
                 >
-                  <option value="all">All time</option>
-                  <option value={7}>Last 7 days</option>
-                  <option value={14}>Last 14 days</option>
-                  <option value={30}>Last 30 days</option>
+                  <option value="anyday">Any day</option>
+                  <option value="today">Today</option>
+                  <option value="thisweek">This week</option>
+                  <option value="thismonth">This month</option>
+                  <option value="thisyear">This year</option>
                 </select>
               </label>
 

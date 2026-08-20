@@ -93,16 +93,43 @@ export const generateAnalytics = (articles, days = 7) =>
     body: JSON.stringify(articles),
   });
 
-export const getTrends = (days = 7) =>
-  request(`/analytics/trends?days=${days}`);
+export const getTrends = (days = null, period = null) => {
+  const params = new URLSearchParams();
+  if (
+    days !== null &&
+    days !== undefined &&
+    days !== "all" &&
+    days !== "anyday"
+  ) {
+    params.set("days", String(days));
+  }
+  if (
+    period !== null &&
+    period !== undefined &&
+    period !== "all" &&
+    period !== "anyday"
+  ) {
+    params.set("period", String(period));
+  }
+  const query = params.toString();
+  return request(`/analytics/trends${query ? `?${query}` : ""}`);
+};
 
-export const getArticles = (limit = null, days = null) => {
+export const getArticles = (limit = null, days = null, period = null) => {
   const params = new URLSearchParams();
   if (limit !== null && limit !== undefined) {
     params.set("limit", String(limit));
   }
   if (days !== null && days !== undefined) {
     params.set("days", String(days));
+  }
+  if (
+    period !== null &&
+    period !== undefined &&
+    period !== "all" &&
+    period !== "anyday"
+  ) {
+    params.set("period", String(period));
   }
   const query = params.toString();
   return request(`/analytics/articles${query ? `?${query}` : ""}`);
@@ -131,24 +158,44 @@ export const filterLanguage = (articles) =>
   });
 
 /* ---------- Fetch all KPI data in parallel ---------- */
-export async function fetchDashboardData(trendDays = 7, articleDays = null) {
-  const [bronze, silver, gold, trends, articles] = await Promise.allSettled([
-    getBronzeCount(),
-    getSilverCount(),
-    getGoldCount(),
-    getTrends(trendDays),
-    getArticles(null, articleDays),
-  ]);
+export async function fetchDashboardData(
+  trendWindow = null,
+  articleWindow = null,
+) {
+  const trendDays = typeof trendWindow === "number" ? trendWindow : null;
+  const articleDays = typeof articleWindow === "number" ? articleWindow : null;
+  const trendPeriod = typeof trendWindow === "string" ? trendWindow : null;
+  const articlePeriod =
+    typeof articleWindow === "string" ? articleWindow : null;
+
+  const [bronze, silver, gold, trends, allArticles, filteredArticles] =
+    await Promise.allSettled([
+      getBronzeCount(),
+      getSilverCount(),
+      getGoldCount(),
+      getTrends(trendDays, trendPeriod),
+      getArticles(null, null),
+      getArticles(null, articleDays, articlePeriod),
+    ]);
+
+  const allArticlesList =
+    allArticles.status === "fulfilled" ? allArticles.value.articles : [];
+  const filteredArticlesList =
+    filteredArticles.status === "fulfilled"
+      ? filteredArticles.value.articles
+      : [];
 
   return {
     bronze: bronze.status === "fulfilled" ? bronze.value : { count: 0 },
     silver: silver.status === "fulfilled" ? silver.value : { count: 0 },
     gold: gold.status === "fulfilled" ? gold.value : { count: 0 },
+    totalArticles: allArticlesList.length,
     trends:
       trends.status === "fulfilled"
         ? trends.value
         : { trends: [], sources: [], categories: [], keywords: [] },
-    articles: articles.status === "fulfilled" ? articles.value.articles : [],
+    articles: filteredArticlesList,
+    allArticles: allArticlesList,
   };
 }
 

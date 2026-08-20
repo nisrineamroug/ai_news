@@ -53,6 +53,7 @@ class PostgresClient:
         """Establish database connection"""
         try:
             self.conn = psycopg2.connect(**self.connection_params)
+            self.create_tables()
             logger.info(f"✅ Connected to PostgreSQL: {self.host}:{self.port}")
             return True
         except Exception as e:
@@ -229,82 +230,87 @@ class PostgresClient:
         logger.info(f"📊 {inserted}/{len(articles)} articles inserted into database")
         return inserted
     
-    def get_articles_per_day(self, days: int = 7) -> List[Dict]:
-        """Get article counts by day"""
+    @staticmethod
+    def _build_date_filter(days: int | None = None, period: str | None = None) -> tuple[str | None, tuple]:
+        """Return a WHERE predicate and params for a relative or calendar-based window."""
+        if period:
+            period = period.lower()
+            if period == "today":
+                return "published_date >= CURRENT_DATE", ()
+            if period == "thisweek":
+                return "published_date >= date_trunc('week', CURRENT_DATE)", ()
+            if period == "thismonth":
+                return "published_date >= date_trunc('month', CURRENT_DATE)", ()
+            if period == "thisyear":
+                return "published_date >= date_trunc('year', CURRENT_DATE)", ()
+            raise ValueError(f"Unsupported analytics period: {period}")
+
+        if days is not None:
+            return "published_date >= CURRENT_DATE - INTERVAL '%s days'", (days,)
+
+        return None, ()
+
+    def get_articles_per_day(self, days: int | None = 7, period: str | None = None) -> List[Dict]:
+        """Get article counts by day, optionally limited to a recent time window or calendar period."""
         try:
             with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute("""
+                where_clause, params = self._build_date_filter(days=days, period=period)
+                sql = """
                     SELECT 
                         DATE(published_date) as date,
                         COUNT(*) as count,
                         COUNT(DISTINCT source) as unique_sources
                     FROM articles
-                    WHERE published_date >= CURRENT_DATE - INTERVAL '%s days'
-                    GROUP BY DATE(published_date)
-                    ORDER BY date DESC
-                """, (days,))
-                
+                """
+                if where_clause:
+                    sql += f" WHERE {where_clause}"
+                sql += " GROUP BY DATE(published_date) ORDER BY date DESC"
+
+                cur.execute(sql, params)
                 return cur.fetchall()
         except Exception as e:
             logger.error(f"❌ Error fetching articles per day: {e}")
             return []
     
-    def get_articles_per_source(self, days: int = None) -> List[Dict]:
-        """Get article counts by source. Optionally limit to recent `days`."""
+    def get_articles_per_source(self, days: int = None, period: str | None = None) -> List[Dict]:
+        """Get article counts by source. Optionally limit to recent `days` or a calendar period."""
         try:
             with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
-                if days:
-                    cur.execute("""
-                        SELECT 
-                            source,
-                            COUNT(*) as count,
-                            MAX(published_date) as last_article
-                        FROM articles
-                        WHERE published_date >= CURRENT_DATE - INTERVAL '%s days'
-                        GROUP BY source
-                        ORDER BY count DESC
-                    """, (days,))
-                else:
-                    cur.execute("""
-                        SELECT 
-                            source,
-                            COUNT(*) as count,
-                            MAX(published_date) as last_article
-                        FROM articles
-                        GROUP BY source
-                        ORDER BY count DESC
-                    """)
-                
+                where_clause, params = self._build_date_filter(days=days, period=period)
+                sql = """
+                    SELECT 
+                        source,
+                        COUNT(*) as count,
+                        MAX(published_date) as last_article
+                    FROM articles
+                """
+                if where_clause:
+                    sql += f" WHERE {where_clause}"
+                sql += " GROUP BY source ORDER BY count DESC"
+
+                cur.execute(sql, params)
                 return cur.fetchall()
         except Exception as e:
             logger.error(f"❌ Error fetching articles per source: {e}")
             return []
     
-    def get_articles_per_category(self, days: int = None) -> List[Dict]:
-        """Get article counts by category. Optionally limit to recent `days`."""
+    def get_articles_per_category(self, days: int = None, period: str | None = None) -> List[Dict]:
+        """Get article counts by category. Optionally limit to recent `days` or a calendar period."""
         try:
             with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
-                if days:
-                    cur.execute("""
-                        SELECT 
-                            category,
-                            COUNT(*) as count
-                        FROM articles
-                        WHERE category IS NOT NULL AND published_date >= CURRENT_DATE - INTERVAL '%s days'
-                        GROUP BY category
-                        ORDER BY count DESC
-                    """, (days,))
-                else:
-                    cur.execute("""
-                        SELECT 
-                            category,
-                            COUNT(*) as count
-                        FROM articles
-                        WHERE category IS NOT NULL
-                        GROUP BY category
-                        ORDER BY count DESC
-                    """)
-                
+                where_clause, params = self._build_date_filter(days=days, period=period)
+                sql = """
+                    SELECT 
+                        category,
+                        COUNT(*) as count
+                    FROM articles
+                    WHERE category IS NOT NULL
+                """
+                if where_clause:
+                    sql += f" AND {where_clause}"
+                sql += " GROUP BY category ORDER BY count DESC"
+
+                cur.execute(sql, params)
                 return cur.fetchall()
         except Exception as e:
             logger.error(f"❌ Error fetching articles per category: {e}")
@@ -358,38 +364,33 @@ class PostgresClient:
             logger.error(f"❌ Error fetching top tools: {e}")
             return []
 
-    def get_recent_articles(self, limit: int = 50, days: int = None) -> List[Dict]:
-        """Get the most recent articles from the database, optionally filtered by days"""
+    def get_recent_articles(self, limit: int = 50, days: int = None, period: str | None = None) -> List[Dict]:
+        """Get the most recent articles from the database, optionally filtered by a relative or calendar window."""
         try:
             with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
-                if days:
-                    cur.execute("""
-                        SELECT * FROM articles
-                        WHERE published_date >= CURRENT_DATE - INTERVAL '%s days'
-                        ORDER BY published_date DESC, created_at DESC
-                        LIMIT %s
-                    """, (days, limit))
-                else:
-                    cur.execute("""
-                        SELECT * FROM articles
-                        ORDER BY published_date DESC, created_at DESC
-                        LIMIT %s
-                    """, (limit,))
-                
+                where_clause, params = self._build_date_filter(days=days, period=period)
+                sql = "SELECT * FROM articles"
+                if where_clause:
+                    sql += f" WHERE {where_clause}"
+                sql += " ORDER BY published_date DESC, created_at DESC LIMIT %s"
+
+                cur.execute(sql, params + (limit,))
                 return cur.fetchall()
         except Exception as e:
             logger.error(f"❌ Error fetching recent articles: {e}")
             return []
 
-    def get_keyword_trends(self, limit: int = 10, days: int | None = None) -> List[Dict]:
-        """Get top keyword trends from the database, optionally limited to recent days."""
+    def get_keyword_trends(self, limit: int = 10, days: int | None = None, period: str | None = None) -> List[Dict]:
+        """Get top keyword trends from the database, optionally limited to a recent or calendar window."""
         try:
             with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
-                if days:
+                if days is not None or period:
+                    where_clause, params = self._build_date_filter(days=days, period=period)
                     # Combine recent mentions from articles with historical counts
                     # from keyword_trends so the list never goes empty when the
                     # latest batch has no new keyword hits.
-                    cur.execute("""
+                    cur.execute(
+                        f"""
                         WITH recent AS (
                             SELECT
                                 lower(trim(kw)) AS keyword,
@@ -401,7 +402,7 @@ class PostgresClient:
                                     published_date
                                 FROM articles
                                 WHERE keywords IS NOT NULL
-                                  AND published_date >= CURRENT_DATE - INTERVAL '%s days'
+                                  AND {where_clause}
                             ) s
                             WHERE trim(kw) <> ''
                             GROUP BY lower(trim(kw))
@@ -431,7 +432,9 @@ class PostgresClient:
                         WHERE COALESCE(r.keyword, kt.keyword) IS NOT NULL
                         ORDER BY score DESC, historical_count DESC, last_seen DESC NULLS LAST, keyword ASC
                         LIMIT %s
-                    """, (days, limit))
+                        """,
+                        params + (limit,),
+                    )
                 else:
                     cur.execute("""
                         SELECT keyword, count, last_seen

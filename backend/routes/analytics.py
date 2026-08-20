@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
 @router.post("/generate")
-async def generate_analytics_api(articles: list[ArticlePayload], days: int = Query(default=7, ge=1, le=30)):
+async def generate_analytics_api(articles: list[ArticlePayload], days: int = Query(default=7, ge=1, le=365)):
     """Generate analytics from recent articles."""
     if not articles:
         raise structured_http_exception(
@@ -64,11 +64,22 @@ async def generate_analytics_api(articles: list[ArticlePayload], days: int = Que
         )
 
 @router.get("/trends")
-async def get_trends(days: int = Query(default=7, ge=1, le=30)):
-    """Get current trends from PostgreSQL."""
+async def get_trends(
+    days: int | None = Query(default=None, ge=1, le=365),
+    period: str | None = Query(default=None),
+):
+    """Get current trends from PostgreSQL, with an optional relative or calendar-based window."""
     try:
         from backend.utils.postgres_client import PostgresClient
-        
+
+        if period and period.lower() not in {"today", "thisweek", "thismonth", "thisyear"}:
+            raise structured_http_exception(
+                400,
+                "INVALID_PERIOD",
+                "Unsupported analytics period",
+                "Use one of: today, thisweek, thismonth, thisyear.",
+            )
+
         postgres_client = PostgresClient()
         if not postgres_client.connect():
             raise structured_http_exception(
@@ -77,7 +88,7 @@ async def get_trends(days: int = Query(default=7, ge=1, le=30)):
                 "PostgreSQL connection failed",
                 "Ensure the Postgres container is running and the credentials match the environment settings.",
             )
-        
+
         get_articles_per_day = require_callable(
             postgres_client,
             "get_articles_per_day",
@@ -103,15 +114,16 @@ async def get_trends(days: int = Query(default=7, ge=1, le=30)):
             "Implement PostgresClient.get_keyword_trends or remove the /analytics/trends route.",
         )
 
-        trends = get_articles_per_day(days=days)
-        sources = get_articles_per_source(days=days)
-        categories = get_articles_per_category(days=days)
-        keywords = get_keyword_trends(limit=15, days=days)
+        trends = get_articles_per_day(days=days, period=period)
+        sources = get_articles_per_source(days=days, period=period)
+        categories = get_articles_per_category(days=days, period=period)
+        keywords = get_keyword_trends(limit=15, days=days, period=period)
         postgres_client.disconnect()
 
         return {
             "status": "success",
             "window_days": days,
+            "window_period": period,
             "trends": trends,
             "sources": sources,
             "categories": categories,
@@ -129,11 +141,23 @@ async def get_trends(days: int = Query(default=7, ge=1, le=30)):
         )
 
 @router.get("/articles")
-async def get_recent_articles(limit: int = Query(default=200, ge=1, le=1000), days: int | None = Query(default=None, ge=1, le=30)):
-    """Get most recent articles from Gold layer, optionally filtered by days."""
+async def get_recent_articles(
+    limit: int = Query(default=200, ge=1, le=1000),
+    days: int | None = Query(default=None, ge=1, le=365),
+    period: str | None = Query(default=None),
+):
+    """Get most recent articles from Gold layer, optionally filtered by a relative or calendar window."""
     try:
         from backend.utils.postgres_client import PostgresClient
-        
+
+        if period and period.lower() not in {"today", "thisweek", "thismonth", "thisyear"}:
+            raise structured_http_exception(
+                400,
+                "INVALID_PERIOD",
+                "Unsupported analytics period",
+                "Use one of: today, thisweek, thismonth, thisyear.",
+            )
+
         postgres_client = PostgresClient()
         if not postgres_client.connect():
             raise structured_http_exception(
@@ -142,16 +166,16 @@ async def get_recent_articles(limit: int = Query(default=200, ge=1, le=1000), da
                 "PostgreSQL connection failed",
                 "Ensure the Postgres container is running and the credentials match the environment settings.",
             )
-        
+
         get_recent_articles = require_callable(
             postgres_client,
             "get_recent_articles",
             "MISSING_ANALYTICS_METHOD",
             "Implement PostgresClient.get_recent_articles or remove the /analytics/articles route.",
         )
-        articles = get_recent_articles(limit=limit, days=days)
+        articles = get_recent_articles(limit=limit, days=days, period=period)
         postgres_client.disconnect()
-        
+
         return {
             "status": "success",
             "count": len(articles),

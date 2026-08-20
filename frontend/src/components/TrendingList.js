@@ -5,6 +5,11 @@ import styles from "./TrendingList.module.css";
 
 export default function TrendingList({ keywords = [], windowDays = null }) {
   const [showAll, setShowAll] = useState(false);
+
+  if (!keywords || keywords.length === 0) {
+    return null;
+  }
+
   const displayedKeywords = showAll ? keywords : keywords.slice(0, 5);
   const timeframeLabel = windowDays
     ? `Last ${windowDays} days`

@@ -56,7 +56,7 @@ export function ArticlesPerDayChart({ data = [] }) {
       }),
       datasets: [
         {
-          label: "Articles",
+          label: "New articles",
           data: data.map((d) => d.count),
           borderColor: "#1a56db",
           backgroundColor: "rgba(26, 86, 219, 0.08)",
@@ -72,6 +72,9 @@ export function ArticlesPerDayChart({ data = [] }) {
     }),
     [data],
   );
+
+  const todayCount = data.length > 0 ? (data[0]?.count ?? 0) : 0;
+  const latestDateText = data.length > 0 ? data[0]?.date : null;
 
   const options = {
     responsive: true,
@@ -108,8 +111,10 @@ export function ArticlesPerDayChart({ data = [] }) {
   return (
     <div className={styles.chartCard}>
       <div className={styles.chartHeader}>
-        <h3 className={styles.chartTitle}>Articles per Day</h3>
-        <span className={styles.chartBadge}>7 days</span>
+        <h3 className={styles.chartTitle}>New Articles by Day</h3>
+        <span className={styles.chartBadge}>
+          {latestDateText ? `${todayCount} new today` : "No recent data"}
+        </span>
       </div>
       <div className={styles.chartBody}>
         {data.length > 0 ? (

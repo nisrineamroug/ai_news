@@ -11,7 +11,6 @@ import {
 } from "@/components/AnalyticsCharts";
 import ArticleFeed from "@/components/ArticleFeed";
 import ArticleReader from "@/components/ArticleReader";
-import TrendingList from "@/components/TrendingList";
 import useWebSocket from "@/lib/useWebSocket";
 import { fetchDashboardData, getTrends } from "@/lib/api";
 import styles from "./page.module.css";
@@ -28,7 +27,7 @@ export default function Dashboard() {
   const [activeFilters, setActiveFilters] = useState({
     source: "all",
     category: "all",
-    days: "all",
+    days: "anyday",
   });
 
   const categoryOptions = useMemo(() => {
@@ -87,14 +86,20 @@ export default function Dashboard() {
     else setLoading(true);
 
     try {
-      const trendDays = days === "all" ? 7 : days;
-      const articleDays = days === "all" ? null : days;
-      const data = await fetchDashboardData(trendDays, articleDays);
+      const rangeMap = {
+        anyday: null,
+        today: "today",
+        thisweek: "thisweek",
+        thismonth: "thismonth",
+        thisyear: "thisyear",
+      };
+      const normalizedPeriod = rangeMap[days] ?? null;
+      const data = await fetchDashboardData(normalizedPeriod, normalizedPeriod);
 
       setArticles(data.articles || []);
       setTrends(data.trends);
       setKpis({
-        totalArticles: data.articles?.length || 0,
+        totalArticles: data.totalArticles ?? data.articles?.length ?? 0,
         trendingKeywords: data.trends?.keywords?.length || 0,
         activeSources: data.trends?.sources?.length || 0,
       });
@@ -181,11 +186,6 @@ export default function Dashboard() {
             </div>
             <SourceDistributionChart data={trends?.sources || []} />
             <CategoryChart data={trends?.categories || []} />
-            {/* Tools & Frameworks removed */}
-            <TrendingList
-              keywords={trends?.keywords || []}
-              windowDays={trends?.window_days}
-            />
           </div>
 
           <footer className={styles.footer}>

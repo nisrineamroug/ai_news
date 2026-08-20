@@ -127,13 +127,7 @@ export default function KPICards({ data, loading }) {
       type: "articles",
       label: "Total Articles",
       value: data?.totalArticles ?? 0,
-      subtitle: "Live feed total",
-    },
-    {
-      type: "keywords",
-      label: "Trending Keywords",
-      value: data?.trendingKeywords ?? 0,
-      subtitle: "This week",
+      subtitle: "All-time in the live feed",
     },
     {
       type: "sources",
